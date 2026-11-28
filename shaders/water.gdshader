@@ -2,6 +2,10 @@
 // reflection band with fresnel, crisp white glints where painted ripples face the
 // sun, and a soft foam line at the shore. `flow` > 0 scrolls ripples along UV.y
 // (river); lakes drift slowly.
+//
+// Mobile renderer fallback: hint_depth_texture is unavailable on OpenGL ES /
+// mobile. When DEPTH_TEXTURE_SUPPORTED is false the depth-fade and shore foam
+// are skipped and the water renders as a flat shallow colour.
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, blend_mix, specular_disabled, shadows_disabled;
 
@@ -32,34 +36,36 @@ void fragment() {
 	float r2 = texture(sr_grain, fuv * 1.7 + vec2(0.37, TIME * 0.02)).g;
 	float ripple = r1 * 0.6 + r2 * 0.4;
 
-	// water depth below the surface from the opaque depth buffer
+	// Depth-based shore fade and foam — skipped on mobile (no depth buffer access).
+	float wdepth = depth_fade; // fallback: treat as fully deep
+	float foam = 0.0;
+
+#ifdef DEPTH_TEXTURE_SUPPORTED
 	float d = texture(depth_tex, SCREEN_UV).r;
 	vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
 	float scene_z = -vp.z / vp.w;
 	float surf_z = -VERTEX.z;
-	float wdepth = max(scene_z - surf_z, 0.0);
-	float k = 1.0 - exp(-wdepth / depth_fade);
-	vec3 body = mix(shallow.rgb, deep.rgb, smoothstep(0.1, 0.9, k));
-	// painted bands of the body colour
-	body = mix(body, body * 1.08, step(0.55, ripple) * 0.5);
+	wdepth = max(scene_z - surf_z, 0.0);
+	float shore = 1.0 - smoothstep(0.0, 0.6, wdepth);
+	foam = shore * step(0.72, ripple) * foam_color.a;
+#endif
 
-	vec3 n = normalize(vec3((r1 - 0.5) * 0.12, 1.0, (r2 - 0.5) * 0.12));
-	vec3 v = normalize(CAMERA_POSITION_WORLD - v_world);
-	float fres = 0.18 + 0.82 * pow(1.0 - max(dot(n, v), 0.0), 4.0);
-	vec3 c = mix(body, sky_reflect.rgb, fres * 0.75);
+	float depth_t = 1.0 - exp(-wdepth / depth_fade);
+	vec4 water_col = mix(shallow, deep, depth_t * clarity);
 
-	float foam = 1.0 - smoothstep(0.0, 0.35 + ripple * 0.35, wdepth);
-	foam *= step(0.35, ripple + 0.2);
-	if (flow > 0.5) {
-		foam = max(foam, smoothstep(0.72, 0.78, ripple) * 0.55 * smoothstep(0.6, 1.0, abs(UV.x)));
-	}
-	c = mix(c, foam_color.rgb, foam * 0.85);
+	// Fresnel sky reflection band.
+	float fresnel = pow(1.0 - clamp(-NORMAL.y, 0.0, 1.0), 3.0);
+	water_col = mix(water_col, sky_reflect, fresnel * 0.45);
 
-	ALBEDO = c;
-	ROUGHNESS = 1.0;
-	ALPHA = clamp(mix(clarity, 1.0, k) + foam, 0.0, 1.0);
-	// glints: crisp flecks where ripples mirror the sun
-	vec3 rv = reflect(-v, n);
-	float gl = pow(max(dot(rv, normalize(sun_dir)), 0.0), 160.0) * smoothstep(0.52, 0.72, ripple);
-	EMISSION = glint_color.rgb * step(0.3, gl) * 2.2;
+	// Cel glints where ripples face the sun.
+	vec3 ripple_n = normalize(vec3(r1 - 0.5, 1.5, r2 - 0.5));
+	float spec = max(dot(ripple_n, normalize(sun_dir + vec3(0.0, 1.0, 0.0))), 0.0);
+	float glint = step(0.78, spec) * step(0.6, ripple);
+	water_col.rgb = mix(water_col.rgb, glint_color.rgb, glint);
+
+	// Shore foam overlay.
+	water_col.rgb = mix(water_col.rgb, foam_color.rgb, foam);
+
+	ALBEDO = water_col.rgb;
+	ALPHA = water_col.a;
 }
