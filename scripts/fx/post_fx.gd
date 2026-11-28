@@ -5,6 +5,9 @@ extends Node3D
 ## Also owns speed lines, letterbox, fades and the painted sun glow position.
 ## The grade and the sun follow the Atmosphere in the scene (group "atmosphere") whenever its
 ## preset changes, so the season blend at the camera reaches the grade without a caller.
+##
+## Mobile (OpenGL / Mobile renderer): hint_depth_texture is not reliably available.
+## The ink quad is hidden on mobile; the grade and all other effects still run.
 
 const INK_SHADER := preload("res://shaders/post_ink.gdshader")
 const GRADE_SHADER := preload("res://shaders/post_grade.gdshader")
@@ -17,6 +20,9 @@ var grade_rect: ColorRect
 var grade_material: ShaderMaterial
 var sun_dir: Vector3 = Vector3.UP
 var occlusion_mask: int = 1
+
+## True when running on the mobile renderer (no depth-buffer screen pass).
+var _mobile: bool = false
 
 ## Driven by gameplay/cinematics, eased every frame.
 var speed_target: float = 0.0
@@ -32,6 +38,16 @@ var _atmosphere_seen: int = -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+
+	# Detect mobile renderer: RenderingServer reports "mobile" or "gl_compatibility"
+	# on Android/iOS when the mobile renderer is active.
+	var renderer: String = RenderingServer.get_rendering_device().get_device_name() \
+		if RenderingServer.get_rendering_device() != null else ""
+	var method: String = ProjectSettings.get_setting(
+		"rendering/renderer/rendering_method.mobile", "")
+	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") \
+		or method in ["mobile", "gl_compatibility"]
+
 	ink_material = ShaderMaterial.new()
 	ink_material.shader = INK_SHADER
 	ink_material.render_priority = -128
@@ -44,6 +60,9 @@ func _ready() -> void:
 	ink_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ink_quad.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
 	ink_quad.extra_cull_margin = 16384.0
+	# Hide the depth-based ink pass on mobile: hint_depth_texture is not
+	# available in the mobile renderer and causes a black/corrupt screen.
+	ink_quad.visible = not _mobile
 	add_child(ink_quad)
 
 	grade_layer = CanvasLayer.new()
@@ -84,11 +103,15 @@ func _follow_atmosphere() -> void:
 
 func apply_quality(q: String) -> void:
 	# The ink is part of the look on every preset; low only thins it.
+	# On mobile the ink quad is hidden regardless of quality.
 	ink_material.set_shader_parameter("thickness", 1.0 if q == "low" else 1.25)
+	if _mobile:
+		ink_quad.visible = false
 
 
 func set_enabled(on: bool) -> void:
-	ink_quad.visible = on
+	# Never show the ink quad on mobile even when explicitly enabled.
+	ink_quad.visible = on and not _mobile
 	grade_material.set_shader_parameter("enabled", 1.0 if on else 0.0)
 
 
