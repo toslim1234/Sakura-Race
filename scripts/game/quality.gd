@@ -29,6 +29,15 @@ const PRESETS := {
 }
 
 
+## Safe before the world or post exist: prevents a desktop-sized shadow atlas from being
+## allocated during the first world build on a phone.
+static func apply_early(q: String, window: Window) -> void:
+	var p: Dictionary = PRESETS.get(q, PRESETS["high"])
+	window.msaa_3d = p["msaa"]
+	apply_render_scale(q, window)
+	RenderingServer.directional_shadow_atlas_set_size(p["shadow_atlas"], true)
+
+
 static func apply(q: String, window: Window, map: MapWorld) -> void:
 	var p: Dictionary = PRESETS.get(q, PRESETS["high"])
 	window.msaa_3d = p["msaa"]

@@ -92,14 +92,12 @@ var _cam_tween: Tween
 
 
 func _ready() -> void:
+	# On a phone, apply the light preset before the first world build: the stock 8192 shadow atlas
+	# is far too big for a mobile GPU and can stall or kill the boot before the first frame.
+	if OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
+		Quality.apply_early(str(Game.get_setting("quality")), get_window())
 	ui = UI_ROOT.instantiate()
 	add_child(ui)
-	touch = TOUCH_CONTROLS.new()
-	touch.name = "TouchControls"
-	add_child(touch)
-	var touch_ui := OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
-	ui.hud.set_touch_layout(touch_ui)
-	ui.liaison_hud.set_touch_layout(touch_ui)
 	post = PostFX.new()
 	post.name = "PostFX"
 	add_child(post)
@@ -130,7 +128,22 @@ func _ready() -> void:
 	ui.transition.set_loading_label("桜", "Sakura Rally")
 	ui.transition.cover(0.01)
 	_busy = true
+	call_deferred("_setup_touch_ui")
 	_enter_menu(MENU_MAP, _run)
+
+
+## Touch UI is built after the boot has yielded a frame: a bad display query or a widget error
+## cannot abort Main._ready and leave the player staring at the clear colour.
+func _setup_touch_ui() -> void:
+	if not (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()):
+		return
+	touch = TOUCH_CONTROLS.new()
+	touch.name = "TouchControls"
+	add_child(touch)
+	if ui.hud != null:
+		ui.hud.set_touch_layout(true)
+	if ui.liaison_hud != null:
+		ui.liaison_hud.set_touch_layout(true)
 
 
 func _process(_delta: float) -> void:

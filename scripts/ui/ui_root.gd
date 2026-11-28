@@ -55,7 +55,8 @@ func _ready() -> void:
 	_root.theme = UITheme.get_theme()
 	add_child(_root)
 	# Edge-to-edge Android: keep every menu and HUD element out of the notch and system insets.
-	if OS.has_feature("mobile") or DisplayServer.is_touchscreen_available():
+	if (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()) \
+			and DisplayServer.has_method("get_display_safe_area"):
 		var safe := DisplayServer.get_display_safe_area()
 		var view := get_viewport_rect().size
 		_root.offset_left = float(safe.position.x)

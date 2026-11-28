@@ -103,7 +103,9 @@ func _layout() -> void:
 	if _root == null:
 		return
 	var view := get_viewport_rect().size
-	var safe := DisplayServer.get_display_safe_area()
+	var safe := Rect2i()
+	if DisplayServer.has_method("get_display_safe_area"):
+		safe = DisplayServer.get_display_safe_area()
 	var left := float(safe.position.x)
 	var top := float(safe.position.y)
 	var right := maxf(0.0, view.x - float(safe.position.x + safe.size.x))
