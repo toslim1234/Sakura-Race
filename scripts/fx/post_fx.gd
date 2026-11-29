@@ -33,7 +33,7 @@ var _atmosphere_seen: int = -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
+	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
 	ink_material = ShaderMaterial.new()
 	ink_material.shader = INK_SHADER
