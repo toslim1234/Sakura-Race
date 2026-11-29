@@ -7,6 +7,10 @@ extends Node3D
 ## In the world the look follows the season at the camera: `set_weights(w)` blends the three
 ## season presets (SEASON_PRESETS, weights spring / summer / autumn) into `preset` and applies it;
 ## `changed` counts the applications so PostFX and the sky rig can follow cheaply.
+##
+## Mobile renderer: glow, 4-split shadows and 256 radiance are disabled at runtime because
+## the mobile renderer does not support HDR glow buffers and the shadow split count must
+## match what the renderer supports.
 
 const SKY_SHADER := preload("res://shaders/sky.gdshader")
 ## The presets of the three seasons, in season-weight order (spring, summer, autumn).
@@ -85,9 +89,14 @@ var sky_material: ShaderMaterial
 var changed: int = 0
 var weights := Vector3(-1.0, -1.0, -1.0)
 
+## True when running on the mobile / OpenGL renderer.
+var _mobile: bool = false
+
 
 func _ready() -> void:
 	add_to_group(&"atmosphere")
+	# Detect mobile renderer before build so the environment is configured correctly.
+	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
 	if sun == null:
 		build(preset_name)
 
@@ -104,8 +113,13 @@ func build(name_: String) -> void:
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 0.6
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 320.0
+	# Mobile renderer supports only 2-split PSSM; 4-split silently breaks rendering.
+	if _mobile:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 120.0
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 320.0
 	sun.directional_shadow_split_1 = 0.06
 	sun.directional_shadow_split_2 = 0.18
 	sun.directional_shadow_split_3 = 0.45
@@ -118,9 +132,9 @@ func build(name_: String) -> void:
 	sky_material.shader = SKY_SHADER
 	var sky := Sky.new()
 	sky.sky_material = sky_material
-	# the same result as QUALITY, spread over a few frames when the season shifts the sky
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	# Mobile: use a smaller radiance size to avoid GPU OOM stall on first frame.
+	sky.radiance_size = Sky.RADIANCE_SIZE_64 if _mobile else Sky.RADIANCE_SIZE_256
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
@@ -128,19 +142,24 @@ func build(name_: String) -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	environment.glow_enabled = true
-	environment.glow_intensity = 0.45
-	environment.glow_strength = 1.0
-	environment.glow_bloom = 0.0
-	environment.glow_hdr_threshold = 1.05
-	environment.glow_hdr_scale = 2.0
-	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
-	environment.set_glow_level(0, 0.0)
-	environment.set_glow_level(1, 0.0)
-	environment.set_glow_level(2, 1.0)
-	environment.set_glow_level(3, 0.8)
-	environment.set_glow_level(4, 0.6)
-	environment.set_glow_level(5, 0.3)
+	# Glow requires HDR framebuffer support unavailable in the mobile renderer.
+	# Leaving glow_enabled = true on mobile causes a blank / frozen screen.
+	if not _mobile:
+		environment.glow_enabled = true
+		environment.glow_intensity = 0.45
+		environment.glow_strength = 1.0
+		environment.glow_bloom = 0.0
+		environment.glow_hdr_threshold = 1.05
+		environment.glow_hdr_scale = 2.0
+		environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+		environment.set_glow_level(0, 0.0)
+		environment.set_glow_level(1, 0.0)
+		environment.set_glow_level(2, 1.0)
+		environment.set_glow_level(3, 0.8)
+		environment.set_glow_level(4, 0.6)
+		environment.set_glow_level(5, 0.3)
+	else:
+		environment.glow_enabled = false
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	environment.fog_light_energy = 1.0
