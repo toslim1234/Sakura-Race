@@ -1,5 +1,4 @@
 ; Sakura Rally — a cel-shaded low-poly rally through Japanese mountains.
-; Engine settings, file format version.
 config_version=5
 
 [application]
@@ -43,7 +42,7 @@ common/physics_interpolation=true
 [rendering]
 
 renderer/rendering_method="forward_plus"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 rendering_device/driver.macos="metal"
 anti_aliasing/quality/msaa_3d=2
