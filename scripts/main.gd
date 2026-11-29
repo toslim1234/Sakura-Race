@@ -125,8 +125,14 @@ func _ready() -> void:
 		Quality.apply_render_scale(str(Game.get_setting("quality")), get_window()))
 	Game.campaign_requested.connect(_on_campaign_requested)
 	Game.campaign_continue_requested.connect(_on_campaign_continue)
+	# --- DEBUG OVERLAY (remove before release) ---
+	var _dbg := DebugOverlay.new()
+	_dbg.name = "DebugOverlay"
+	add_child(_dbg)
+	# --- END DEBUG ---
 	ui.transition.set_loading_label("桜", "Sakura Rally")
 	ui.transition.cover(0.01)
+	DebugOverlay.log_line("cover() called")
 	_busy = true
 	call_deferred("_setup_touch_ui")
 	_enter_menu(MENU_MAP, _run)
@@ -258,12 +264,15 @@ func _on_menu_view_changed(view: String) -> void:
 # ------------------------------------------------------------------ flows
 
 func _enter_menu(map_id: String, run: int) -> void:
+	DebugOverlay.log_line("_enter_menu: start")
 	var covered_at := Time.get_ticks_msec()
 	_restore_time()
 	Game.set_state(Game.State.LOADING)
 	_clear_car()
 	cine.stop()
+	DebugOverlay.log_line("_enter_menu: awaiting _ensure_world...")
 	await _ensure_world()
+	DebugOverlay.log_line("_enter_menu: world ready!")
 	if run != _run:
 		return
 	map.select_route(map_id)
@@ -271,7 +280,9 @@ func _enter_menu(map_id: String, run: int) -> void:
 	menu_stage.enter(self)
 	post.letterbox_target = 0.0
 	post.snap()
+	DebugOverlay.log_line("_enter_menu: awaiting _hold_cover...")
 	await _hold_cover(covered_at)
+	DebugOverlay.log_line("_enter_menu: calling transition_in()!")
 	if run != _run:
 		return
 	Sound.play_music(&"menu")
@@ -555,16 +566,24 @@ func _on_session_finished(result: Dictionary) -> void:
 ## Builds the world once (behind the boot cover); later calls return at once, or wait for a
 ## build in progress.
 func _ensure_world() -> void:
+	DebugOverlay.log_line("_ensure_world: enter")
 	if _world_built:
+		DebugOverlay.log_line("_ensure_world: already built")
 		return
 	if map != null:
+		DebugOverlay.log_line("_ensure_world: waiting for existing build")
 		await world_ready
 		return
+	DebugOverlay.log_line("_ensure_world: creating MapWorld")
 	map = MapWorld.new()
 	map.name = "Map"
 	map.map_id = MENU_MAP
 	add_child(map)
+	DebugOverlay.log_line("_ensure_world: calling map.build()...")
+	map.build_progress.connect(func(pct: float, phase: String) -> void:
+		DebugOverlay.log_line("build %.0f%% — %s" % [pct * 100.0, phase]))
 	await map.build(true)
+	DebugOverlay.log_line("_ensure_world: map.build() done")
 	post.apply_preset(map.atmosphere.preset, map.sun_dir)
 	_world_built = true
 	world_ready.emit()
