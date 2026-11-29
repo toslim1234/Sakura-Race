@@ -3,15 +3,12 @@ extends Node3D
 ## Screen passes: depth-curvature ink lines (a full-screen quad drawn first in the
 ## transparent pass) and the anime colour grade (a CanvasLayer under the UI).
 ## Also owns speed lines, letterbox, fades and the painted sun glow position.
-## The grade and the sun follow the Atmosphere in the scene (group "atmosphere") whenever its
-## preset changes, so the season blend at the camera reaches the grade without a caller.
 ##
-## Mobile (OpenGL / Mobile renderer): hint_depth_texture is not reliably available.
-## The ink quad is hidden on mobile; the grade and all other effects still run.
+## Mobile renderer: hint_depth_texture is unavailable; ink quad is hidden on mobile.
 
 const INK_SHADER := preload("res://shaders/post_ink.gdshader")
 const GRADE_SHADER := preload("res://shaders/post_grade.gdshader")
-const GRADE_LAYER := 0 ## UI layers must be above this
+const GRADE_LAYER := 0
 
 var ink_quad: MeshInstance3D
 var ink_material: ShaderMaterial
@@ -21,10 +18,8 @@ var grade_material: ShaderMaterial
 var sun_dir: Vector3 = Vector3.UP
 var occlusion_mask: int = 1
 
-## True when running on the mobile renderer (no depth-buffer screen pass).
 var _mobile: bool = false
 
-## Driven by gameplay/cinematics, eased every frame.
 var speed_target: float = 0.0
 var letterbox_target: float = 0.0
 var fade_target: float = 0.0
@@ -38,15 +33,7 @@ var _atmosphere_seen: int = -1
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-
-	# Detect mobile renderer: RenderingServer reports "mobile" or "gl_compatibility"
-	# on Android/iOS when the mobile renderer is active.
-	var renderer: String = RenderingServer.get_rendering_device().get_device_name() \
-		if RenderingServer.get_rendering_device() != null else ""
-	var method: String = ProjectSettings.get_setting(
-		"rendering/renderer/rendering_method.mobile", "")
-	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") \
-		or method in ["mobile", "gl_compatibility"]
+	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
 
 	ink_material = ShaderMaterial.new()
 	ink_material.shader = INK_SHADER
@@ -60,8 +47,6 @@ func _ready() -> void:
 	ink_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ink_quad.custom_aabb = AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
 	ink_quad.extra_cull_margin = 16384.0
-	# Hide the depth-based ink pass on mobile: hint_depth_texture is not
-	# available in the mobile renderer and causes a black/corrupt screen.
 	ink_quad.visible = not _mobile
 	add_child(ink_quad)
 
@@ -102,21 +87,17 @@ func _follow_atmosphere() -> void:
 
 
 func apply_quality(q: String) -> void:
-	# The ink is part of the look on every preset; low only thins it.
-	# On mobile the ink quad is hidden regardless of quality.
 	ink_material.set_shader_parameter("thickness", 1.0 if q == "low" else 1.25)
 	if _mobile:
 		ink_quad.visible = false
 
 
 func set_enabled(on: bool) -> void:
-	# Never show the ink quad on mobile even when explicitly enabled.
 	ink_quad.visible = on and not _mobile
 	grade_material.set_shader_parameter("enabled", 1.0 if on else 0.0)
 
 
 func snap() -> void:
-	## Jump eased values to their targets (after a cut).
 	_speed = speed_target
 	_letterbox = letterbox_target
 	_fade = fade_target
@@ -134,7 +115,6 @@ func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	# Painted sun glow: screen position of the sun, faded when behind terrain.
 	var fwd := -cam.global_transform.basis.z
 	var facing := fwd.dot(sun_dir)
 	var target_vis := 0.0
