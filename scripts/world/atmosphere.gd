@@ -96,7 +96,7 @@ var _mobile: bool = false
 func _ready() -> void:
 	add_to_group(&"atmosphere")
 	# Detect mobile renderer before build so the environment is configured correctly.
-	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
+	_mobile = OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	if sun == null:
 		build(preset_name)
 
